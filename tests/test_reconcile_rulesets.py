@@ -70,19 +70,19 @@ class ReconcileTests(unittest.TestCase):
     def test_dry_run_never_writes(self):
         report, failures = self.run_reconcile()
         self.assertEqual(failures, 0)
-        self.assertEqual(report.count("CREATE demo:"), 3)
+        self.assertEqual(report.count("CREATE demo:"), 4)
         self.assertIn("KEEP demo: unmanaged", report)
         self.assertTrue(all(method == "GET" for method, _, _ in self.calls))
 
     def test_apply_is_idempotent_and_preserves_unmanaged(self):
         _, failures = self.run_reconcile(apply=True)
         self.assertEqual(failures, 0)
-        self.assertEqual(len(self.saved), 3)
+        self.assertEqual(len(self.saved), 4)
         self.assertNotIn(99, self.saved)
         self.calls.clear()
         report, failures = self.run_reconcile(apply=True)
         self.assertEqual(failures, 0)
-        self.assertEqual(report.count("OK demo:"), 3)
+        self.assertEqual(report.count("OK demo:"), 4)
         self.assertTrue(all(method == "GET" for method, _, _ in self.calls))
 
     def test_update_repairs_managed_drift(self):
@@ -94,11 +94,34 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(writes, [("PUT", "repos/kellen-miller/demo/rulesets/1")])
         self.assertEqual(self.saved[1]["enforcement"], "active")
 
-    def test_only_owner_can_bypass_ci_through_pr(self):
-        main, reviews, force = MODULE.desired_rulesets(self.baseline, ["test"])
+    def test_failed_deletion_readback_leaves_previous_main_protected(self):
+        main = MODULE.desired_rulesets(self.baseline, ["test"])[1]
+        main["rules"].insert(0, {"type": "deletion"})
+        main["bypass_actors"][0]["bypass_mode"] = "pull_request"
+        self.saved[1] = dict(main, id=1)
+
+        def ignored_deletion(path, method="GET", payload=None):
+            result = self.api(path, method, payload)
+            if method == "GET" and path.endswith("/rulesets/2"):
+                result["rules"] = []
+
+            return result
+
+        with patch.object(MODULE, "github", side_effect=ignored_deletion):
+            report, failures = MODULE.reconcile(self.baseline, apply=True)
+
+        self.assertEqual(failures, 1)
+        self.assertIn("Read-back verification failed: personal/deletions", report)
+        self.assertEqual(self.saved[1], dict(main, id=1))
+
+    def test_only_owner_is_exempt_from_pr_and_checks(self):
+        deletions, main, reviews, force = MODULE.desired_rulesets(self.baseline, ["test"])
+        self.assertEqual(deletions["bypass_actors"], [])
+        self.assertEqual(deletions["rules"], [{"type": "deletion"}])
         self.assertEqual(main["bypass_actors"], [
-            {"actor_type": "User", "actor_id": 37915888, "bypass_mode": "pull_request"},
+            {"actor_type": "User", "actor_id": 37915888, "bypass_mode": "exempt"},
         ])
+        self.assertEqual([rule["type"] for rule in main["rules"]], ["pull_request", "required_status_checks"])
         self.assertEqual(reviews["bypass_actors"], [
             {"actor_type": "User", "actor_id": 37915888, "bypass_mode": "exempt"},
             {"actor_type": "Integration", "actor_id": 7394, "bypass_mode": "pull_request"},
@@ -120,16 +143,15 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(failures, 0)
         expected = {"actor_type": "DeployKey", "actor_id": None, "bypass_mode": "always"}
         for ruleset in self.saved.values():
-            if ruleset["name"] == "personal/force-pushes":
-                self.assertNotIn(expected, ruleset["bypass_actors"])
-                self.assertEqual(ruleset["rules"], [{"type": "non_fast_forward"}])
-            else:
+            if ruleset["name"] in {"personal/main", "personal/reviews"}:
                 self.assertIn(expected, ruleset["bypass_actors"])
+            else:
+                self.assertNotIn(expected, ruleset["bypass_actors"])
 
         self.calls.clear()
         report, failures = self.run_reconcile(apply=True)
         self.assertEqual(failures, 0)
-        self.assertEqual(report.count("OK demo:"), 3)
+        self.assertEqual(report.count("OK demo:"), 4)
         self.assertTrue(all(method == "GET" for method, _, _ in self.calls))
         ordinary = MODULE.desired_rulesets(self.baseline, ["test"])
         self.assertTrue(all(expected not in rule["bypass_actors"] for rule in ordinary))
@@ -140,7 +162,7 @@ class ReconcileTests(unittest.TestCase):
             with self.subTest(keys=keys):
                 self.deploy_keys = keys
                 self.calls.clear()
-                self.saved = {1: dict(MODULE.desired_rulesets(self.baseline, ["original"])[0], id=1)}
+                self.saved = {1: dict(MODULE.desired_rulesets(self.baseline, ["original"])[1], id=1)}
                 before = copy.deepcopy(self.saved)
                 report, failures = self.run_reconcile(apply=True)
                 self.assertEqual(failures, 0)
@@ -168,7 +190,7 @@ class ReconcileTests(unittest.TestCase):
             with self.subTest(settings=settings):
                 self.settings = settings
                 self.calls.clear()
-                self.saved = {1: dict(MODULE.desired_rulesets(self.baseline, ["original"])[0], id=1)}
+                self.saved = {1: dict(MODULE.desired_rulesets(self.baseline, ["original"])[1], id=1)}
                 before = copy.deepcopy(self.saved)
                 report, failures = self.run_reconcile(apply=True)
                 self.assertEqual(failures, 0)

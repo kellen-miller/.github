@@ -13,23 +13,26 @@ or override silent mode. Fork processing follows the app's installation settings
 
 ## Personal repository rulesets
 
-`rulesets/baseline.json` defines three active rulesets targeting exactly `main`:
+`rulesets/baseline.json` defines four active rulesets targeting exactly `main`.
 
 | Ruleset | Protections | Bypass |
 | --- | --- | --- |
-| `personal/main` | No deletion; PR required; merge/squash only; CI required against current main; checks exempt on branch creation | `kellen-miller`, PR-only |
+| `personal/deletions` | Block deletion | None |
+| `personal/main` | Require a PR and CI against current main, allow merge or squash, skip checks on branch creation | `kellen-miller`, exempt |
 | `personal/reviews` | One approval; dismiss stale approvals; approve latest reviewable push; extra approval for unattributed Copilot PRs | `kellen-miller`, exempt; `renovate-approve`, PR-only |
 | `personal/force-pushes` | Block force pushes | `kellen-miller`, always |
 
-Conversations need not be resolved. User ID `37915888` and App ID `7394` are
-GitHub's IDs for these bypass identities, not the reconciliation App.
-Kellen is exempt from the review ruleset, including latest-push approval, so
-merging does not require selecting a manual override. GitHub does not record a
-bypass audit entry for exempt actors. The separate main ruleset lets only
-`kellen-miller` bypass CI when merging a PR, including squash merges while checks
-are pending or failing. Use GitHub's merge override (or `gh pr merge --admin
---squash`) when needed. This PR-only bypass still requires a PR; other actors
-must pass CI. Force-push permission alone does not bypass the main ruleset.
+GitHub applies the exemption to the account pushing or merging. When
+authenticated as `kellen-miller` (user ID `37915888`), you can push directly to
+`main` or merge any PR while checks are pending or failing, without a manual
+override. Authoring a commit or PR grants no exemption to someone else merging
+it. GitHub records no [bypass audit entry for exempt actors](https://docs.github.com/en/rest/repos/rules#create-a-repository-ruleset).
+The `renovate-approve` App (ID `7394`) still needs a PR and passing checks.
+Conversations need not be resolved.
+
+The controller verifies `personal/deletions` before removing deletion protection
+from `personal/main`. This keeps deletion blocked throughout the migration.
+
 The Copilot field `require_extra_approval_for_unattributed_changes` is returned
 by GitHub's live ruleset API, although absent from its published OpenAPI schema.
 The script sends it explicitly and verifies the saved configuration after writes.
@@ -47,8 +50,8 @@ Check names must be nonempty, unique, and free of surrounding whitespace and
 control characters. They are bound to the GitHub Actions App (`15368`). Declare
 checks that run on every PR; an absent path-filtered check can block merging.
 The optional `release_deploy_key_id` must be a positive integer. It permits
-deploy-key bypasses in `personal/main` and `personal/reviews`; force-push
-protection stays enforced. GitHub represents this bypass with a null actor ID,
+deploy-key bypasses in `personal/main` and `personal/reviews`. Force-push and
+deletion protections stay enforced. GitHub uses a null actor ID for this bypass,
 so it covers every write deploy key in that repository. The controller verifies
 that the declared key exists and permits writes before reading or changing
 rulesets. A missing or read-only key warns and leaves protections untouched.
@@ -62,7 +65,7 @@ requirements file with the [Contents API](https://docs.github.com/en/rest/repos/
 Missing, malformed, or empty requirements produce a warning and leave existing
 protections untouched. Permission, API, write, and read-back failures fail the
 run while other repositories continue. Unsupported ruleset plans produce a
-warning. Only the three named rulesets are managed; other rulesets and classic
+warning. Only the four named rulesets are managed; other rulesets and classic
 branch protections remain untouched and may impose additional restrictions.
 
 Public repositories get detailed reports. Private repositories and repositories
