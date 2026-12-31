@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconcile only the three personal rulesets; default to read-only preview."""
+"""Reconcile only the managed personal rulesets; default to read-only preview."""
 
 import argparse
 import base64
@@ -84,10 +84,11 @@ def pages(path, key=None):
 def load_configuration(root):
     baseline = json.loads((root / "rulesets/baseline.json").read_text())
     names = [rule["name"] for rule in baseline]
-    if sorted(names) != sorted([
-        "personal/main", "personal/reviews", "personal/force-pushes",
-    ]):
-        raise ValueError("Expected exactly three uniquely named managed rulesets")
+    # Apply and verify deletion protection before removing it from personal/main.
+    if names != [
+        "personal/deletions", "personal/main", "personal/reviews", "personal/force-pushes",
+    ]:
+        raise ValueError("Expected the four managed rulesets in application order")
 
     for ruleset in baseline:
         if ruleset["conditions"] != {

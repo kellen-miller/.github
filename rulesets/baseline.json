@@ -1,14 +1,21 @@
 [
   {
+    "name": "personal/deletions",
+    "target": "branch",
+    "enforcement": "active",
+    "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
+    "bypass_actors": [],
+    "rules": [{"type": "deletion"}]
+  },
+  {
     "name": "personal/main",
     "target": "branch",
     "enforcement": "active",
     "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
     "bypass_actors": [
-      {"actor_type": "User", "actor_id": 37915888, "bypass_mode": "pull_request"}
+      {"actor_type": "User", "actor_id": 37915888, "bypass_mode": "exempt"}
     ],
     "rules": [
-      {"type": "deletion"},
       {
         "type": "pull_request",
         "parameters": {
